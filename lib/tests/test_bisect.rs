@@ -399,6 +399,45 @@ fn test_bisect_nonlinear() {
 }
 
 #[test]
+fn test_bisect_found_despite_skips_diamond() {
+    let test_repo = TestRepo::init();
+    let repo = &test_repo.repo;
+
+    // B
+    // |\
+    // S1 S2
+    // |/
+    // S0
+    // |
+    // P
+    let mut tx = repo.start_transaction();
+    let commit_p = write_random_commit(tx.repo_mut());
+    let commit_s0 = write_random_commit_with_parents(tx.repo_mut(), &[&commit_p]);
+    let commit_s1 = write_random_commit_with_parents(tx.repo_mut(), &[&commit_s0]);
+    let commit_s2 = write_random_commit_with_parents(tx.repo_mut(), &[&commit_s0]);
+    let commit_b = write_random_commit_with_parents(tx.repo_mut(), &[&commit_s1, &commit_s2]);
+
+    let input_range = ResolvedRevsetExpression::commit(commit_p.id().clone())
+        .range(&ResolvedRevsetExpression::commit(commit_b.id().clone()));
+
+    // B is bad, but every commit between P and B is skipped. S0 is reachable
+    // from B through both S1 and S2, but must only be reported once.
+    let expected_tests = [
+        (commit_s1.id(), Evaluation::Skip),
+        (commit_s0.id(), Evaluation::Skip),
+        (commit_s2.id(), Evaluation::Skip),
+    ];
+    let result = test_bisection(tx.repo(), &input_range, expected_tests, false);
+    assert_eq!(
+        result,
+        BisectionResult::FoundDespiteSkips {
+            bad_commits: vec![commit_b.clone()],
+            possibly_bad: vec![commit_s1.clone(), commit_s2.clone(), commit_s0.clone()],
+        }
+    );
+}
+
+#[test]
 fn test_bisect_disjoint_sets() {
     let test_repo = TestRepo::init();
     let repo = &test_repo.repo;

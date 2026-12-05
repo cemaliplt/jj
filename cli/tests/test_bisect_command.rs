@@ -577,6 +577,69 @@ fn test_bisect_run_skip() -> TestResult {
 }
 
 #[test]
+fn test_bisect_run_skip_diamond() -> TestResult {
+    let mut test_env = TestEnvironment::default();
+    let bisector_path = fake_bisector_path();
+    let bisection_script = test_env.set_up_fake_bisector();
+    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    let work_dir = test_env.work_dir("repo");
+
+    // e is assumed to be bad, even though all revisions between a and e are skipped
+    // e
+    // |\
+    // c d
+    // |/
+    // b
+    // |
+    // a
+    create_commit(&work_dir, "a", &[]);
+    create_commit(&work_dir, "b", &["a"]);
+    create_commit(&work_dir, "c", &["b"]);
+    create_commit(&work_dir, "d", &["b"]);
+    create_commit(&work_dir, "e", &["c", "d"]);
+
+    std::fs::write(&bisection_script, ["skip"].join("\0"))?;
+    insta::assert_snapshot!(work_dir.run_jj(["bisect", "run", "--range=a..e", "--trust-endpoints", &bisector_path]), @"
+    Bisecting: 3 revisions left to test after this (roughly 2 steps)
+    Now evaluating: royxmykx dffaa0d4 c | c
+    fake-bisector testing commit dffaa0d4daccf6cee70bac3498fae3b3fd5d6b5b
+    It could not be determined if the revision is good or bad.
+
+    Bisecting: 2 revisions left to test after this (roughly 2 steps)
+    Now evaluating: zsuskuln 123b4d91 b | b
+    fake-bisector testing commit 123b4d91f6e5e39bfed39bae3bacf9380dc79078
+    It could not be determined if the revision is good or bad.
+
+    Bisecting: 1 revisions left to test after this (roughly 1 steps)
+    Now evaluating: vruxwmqv 01a5f35e d | d
+    fake-bisector testing commit 01a5f35e756cec7f8543120aeedcce0d086a2504
+    It could not be determined if the revision is good or bad.
+
+    Search complete. To discard any revisions created during search, run:
+      jj op restore ce23af8c8c0a
+    The first bad revisions are:
+    znkkpsqq e9441cfe e | e
+    These revisions may also be bad, but couldn't be evaluated:
+    royxmykx dffaa0d4 c | c
+    vruxwmqv 01a5f35e d | d
+    zsuskuln 123b4d91 b | b
+    [EOF]
+    ------- stderr -------
+    Working copy  (@) now at: kmkuslsw 9ecfa421 (empty) (no description set)
+    Parent commit (@-)      : royxmykx dffaa0d4 c | c
+    Added 0 files, modified 0 files, removed 2 files
+    Working copy  (@) now at: msksykpx 8407c1bc (empty) (no description set)
+    Parent commit (@-)      : zsuskuln 123b4d91 b | b
+    Added 0 files, modified 0 files, removed 1 files
+    Working copy  (@) now at: uwrntqzz b2b2b5b1 (empty) (no description set)
+    Parent commit (@-)      : vruxwmqv 01a5f35e d | d
+    Added 1 files, modified 0 files, removed 0 files
+    [EOF]
+    ");
+    Ok(())
+}
+
+#[test]
 fn test_bisect_run_multiple_results() {
     let mut test_env = TestEnvironment::default();
     let bisector_path = fake_bisector_path();
